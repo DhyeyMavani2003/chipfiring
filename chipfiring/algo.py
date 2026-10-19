@@ -282,6 +282,31 @@ def linear_equivalence(divisor1: CFDivisor, divisor2: CFDivisor) -> bool:
     return is_linearly_equivalent
 
 
+def _is_winnable_connected(divisor: CFDivisor) -> bool:
+    """Boolean-only reduction on a nonempty, already validated connected graph.
+
+    Internal batch callers must not mutate the graph during the search. Public
+    EWD keeps its validation, orientation, and reduced-divisor guarantees.
+    """
+    total_degree = divisor.get_total_degree()
+    if total_degree < 0:
+        return False
+    if total_degree >= divisor.graph.get_genus():
+        return True
+
+    q = min(
+        divisor.degrees,
+        key=lambda vertex: (divisor.degrees[vertex], vertex.name),
+    )
+    dhar = DharAlgorithm(divisor.graph, divisor, q.name)
+    dhar._send_debt_to_q(check_connectivity=False)
+    unburnt, _ = dhar._burn(track_orientation=False)
+    while unburnt:
+        dhar.legal_set_fire(unburnt)
+        unburnt, _ = dhar._burn(track_orientation=False)
+    return dhar.configuration.get_q_underlying_degree() >= 0
+
+
 def is_winnable(divisor: CFDivisor) -> bool:
     """Check if a given chip-firing configuration is winnable.
 

@@ -11,7 +11,7 @@ guarantee a win in the Gonality Game, regardless of where Player B places the -1
 from __future__ import annotations
 from .CFGraph import CFGraph
 from .CFDivisor import CFDivisor
-from .algo import is_winnable
+from .algo import _is_winnable_connected, is_winnable
 from typing import List, Dict, Tuple, Optional
 import itertools
 
@@ -171,6 +171,26 @@ class CFGonality:
         strategy_works = len(losing_vertices) == 0
         return strategy_works, losing_vertices
     
+    def _strategy_works(self, placement: CFDivisor) -> bool:
+        """Test an effective placement on this search's validated graph.
+
+        Unlike test_n_chip_strategy, the search needs only a Boolean, not a
+        complete list of losing vertices or individual game result objects.
+        """
+        for vertex in self.graph.vertices:
+            if placement.get_degree(vertex.name) > 0:
+                continue  # D-v is already effective.
+            response = CFDivisor(
+                self.graph,
+                [
+                    (v.name, degree - (v == vertex))
+                    for v, degree in placement.degrees.items()
+                ],
+            )
+            if not _is_winnable_connected(response):
+                return False
+        return True
+
     def find_all_n_chip_strategies(self, n_chips: int, max_strategies: Optional[int] = None) -> List[CFDivisor]:
         """
         Find all N-chip placements that guarantee Player A wins the Gonality Game.
@@ -181,7 +201,18 @@ class CFGonality:
             
         Returns:
             List of winning CFDivisor placements
+
+        Raises:
+            ValueError: If the graph is disconnected.
         """
+        if not self.graph.is_connected():
+            raise ValueError("Gonality requires a connected graph")
+        return self._find_n_chip_strategies(n_chips, max_strategies)
+
+    def _find_n_chip_strategies(
+        self, n_chips: int, max_strategies: Optional[int]
+    ) -> List[CFDivisor]:
+        """Enumerate effective placements after validating connectivity once."""
         winning_strategies = []
         strategies_found = 0
         
@@ -202,9 +233,7 @@ class CFGonality:
             placement = CFDivisor(self.graph, degrees)
             
             # Test if this strategy works
-            strategy_works, _ = self.test_n_chip_strategy(n_chips, placement)
-            
-            if strategy_works:
+            if self._strategy_works(placement):
                 winning_strategies.append(placement)
                 strategies_found += 1
         
@@ -224,11 +253,17 @@ class CFGonality:
             
         Returns:
             GonalityResult: Complete result including gonality value and winning strategies
+
+        Raises:
+            ValueError: If the graph is disconnected.
         """
         result = GonalityResult()
         
         if max_gonality is None:
             max_gonality = len(self.graph.vertices)
+
+        if not self.graph.is_connected():
+            raise ValueError("Gonality requires a connected graph")
         
         result.log(f"Computing gonality for graph with {len(self.graph.vertices)} vertices")
         result.log(f"Will check up to {max_gonality} chips")
@@ -238,7 +273,7 @@ class CFGonality:
             result.log(f"\n--- Testing N = {n_chips} chips ---")
             
             if find_strategies:
-                strategies = self.find_all_n_chip_strategies(n_chips, max_strategies=5)
+                strategies = self._find_n_chip_strategies(n_chips, max_strategies=5)
                 result.log(f"Found {len(strategies)} winning strategies for {n_chips} chips")
                 
                 if strategies:
@@ -246,39 +281,20 @@ class CFGonality:
                     result.winning_strategies = strategies
                     result.log(f"Gonality found: {n_chips}")
                     
-                    # Verify by testing a few strategies
+                    # Each returned strategy has already passed every response.
                     for i, strategy in enumerate(strategies[:3]):
                         result.log(f"Strategy {i+1}: {strategy.degrees_to_str()}")
-                        works, losing_vertices = self.test_n_chip_strategy(n_chips, strategy)
-                        result.log(f"  Strategy works: {works}")
-                        if losing_vertices:
-                            result.log(f"  Loses to Player B at: {losing_vertices}")
+                        result.log("  Strategy works: True")
                     
                     break
             else:
                 # Just check if any strategy exists (faster)
-                found_strategy = False
-                vertices = sorted(list(self.graph.vertices), key=lambda v: v.name)
-                
-                for placement_combo in itertools.combinations_with_replacement(vertices, n_chips):
-                    chip_counts = {v: 0 for v in vertices}
-                    for vertex in placement_combo:
-                        chip_counts[vertex] += 1
-                    
-                    degrees = [(v.name, chip_counts[v]) for v in vertices]
-                    placement = CFDivisor(self.graph, degrees)
-                    
-                    strategy_works, _ = self.test_n_chip_strategy(n_chips, placement)
-                    
-                    if strategy_works:
-                        result.gonality = n_chips
-                        result.winning_strategies = [placement]
-                        result.log(f"Gonality found: {n_chips}")
-                        result.log(f"Winning strategy: {placement.degrees_to_str()}")
-                        found_strategy = True
-                        break
-                
-                if found_strategy:
+                strategies = self._find_n_chip_strategies(n_chips, max_strategies=1)
+                if strategies:
+                    result.gonality = n_chips
+                    result.winning_strategies = strategies
+                    result.log(f"Gonality found: {n_chips}")
+                    result.log(f"Winning strategy: {strategies[0].degrees_to_str()}")
                     break
         
         if result.gonality is None:

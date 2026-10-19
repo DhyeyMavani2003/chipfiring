@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Set, Tuple
+from typing import Optional, Set, Tuple
 from .CFGraph import CFGraph, Vertex
 from .CFDivisor import CFDivisor
 from .CFOrientation import CFOrientation, OrientationState
@@ -163,10 +163,14 @@ class DharAlgorithm:
             >>> divisor.get_degree("B")
             -1
         """
+        self._send_debt_to_q(check_connectivity=True)
+
+    def _send_debt_to_q(self, *, check_connectivity: bool) -> None:
+        """Allow a fixed-graph search to reuse its connectivity validation."""
         # Connectivity is the exact hypothesis needed for the reduced
         # Laplacian argument above. Validate it explicitly so invalid inputs
         # fail instead of leaving unreachable debt behind or looping forever.
-        if not self.graph.is_connected():
+        if check_connectivity and not self.graph.is_connected():
             raise ValueError("send_debt_to_q requires a connected graph")
 
         vertices_to_check = sorted(
@@ -251,11 +255,28 @@ class DharAlgorithm:
             True
         """
         self.send_debt_to_q()
+        unburnt, orientation = self._burn(track_orientation=True)
+        assert orientation is not None
+        return unburnt, orientation
+
+    def _burn(
+        self, *, track_orientation: bool
+    ) -> Tuple[Set[str], Optional[CFOrientation]]:
+        """Burn a configuration already nonnegative away from q.
+
+        Legal set firing preserves that precondition, so a Boolean reduction
+        can reuse this loop without repeating debt or connectivity checks.
+        Public runs and visualizations retain their orientation information.
+        """
 
         burnt_vertices = {self.q_vertex} # Set of Vertex objects
         unburnt_vertex_names = self.configuration.get_v_tilde_names().copy() 
                                                                     
-        orientation = CFOrientation(self.graph, []) # Initialize with no specific orientations
+        orientation = (
+            CFOrientation(self.graph, [])
+            if track_orientation or self.visualizer
+            else None
+        )
         
         if self.visualizer:
             self.visualizer.add_step(self.configuration.divisor, orientation, set(v for v in unburnt_vertex_names), q=self.q_vertex.name, description="Starting burn process.", source_function="Dhar (run)")
@@ -281,7 +302,7 @@ class DharAlgorithm:
                     burnt_vertices.add(v_obj)
                     changed = True
                         
-                    if v_obj in self.graph.graph:
+                    if orientation is not None and v_obj in self.graph.graph:
                         for neighbor_obj in self.graph.graph[v_obj]:
                             if neighbor_obj in burnt_vertices and neighbor_obj != v_obj: 
                                 if v_obj in self.graph.graph.get(neighbor_obj, {}): 
