@@ -20,3 +20,5 @@ This section contains the complete API documentation for the chipfiring package.
    visualize
    data_processor
    gonality_game
+   platonic_solids
+   combinatorics

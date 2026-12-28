@@ -11,6 +11,11 @@ non-interactive drivers have saved expected-output files in `expected/`.
   use `python examples/chain_of_cycles_gonality.py --limit 2` for a smoke test.
   Pass `--lengths 2,3,4,5` to choose the cycle lengths included in the
   five-cycle product.
+- `platonic_solids_figures.py` renders the five Platonic solid graphs (from
+  `CFPlatonicSolids.py`) to `docs/_static/platonic_solids/*.png`, used by
+  `docs/api/platonic_solids.rst`. Requires `matplotlib` (a docs-only
+  dependency, see `requirements.docs.txt`); re-run it after changing any of
+  the solid generators.
 
 From the repository root, run the two deterministic drivers and compare their
 output with:
